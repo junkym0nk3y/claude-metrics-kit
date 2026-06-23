@@ -1,0 +1,44 @@
+# OTel Collector принимает OTLP по HTTP, проверяет статический Bearer-токен,
+# метрики шлёт в Prometheus (remote write), события/логи — в Loki (OTLP).
+# Токен берётся из переменной окружения OTEL_BEARER_TOKEN (передаётся в docker-compose.yml).
+
+extensions:
+  bearertokenauth:
+    token: "${OTEL_BEARER_TOKEN}"
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+  batch:
+    timeout: 5s
+
+exporters:
+  prometheusremotewrite:
+    endpoint: http://prometheus:9090/api/v1/write
+    tls:
+      insecure: true
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+    tls:
+      insecure: true
+
+service:
+  extensions: [bearertokenauth]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheusremotewrite]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]

@@ -1,0 +1,14 @@
+# Секреты — в репозиторий не попадают, только *.example
+.env
+
+# JetBrains
+.idea/
+
+# Claude Code — локальные настройки
+.claude
+
+# Let's Encrypt / сертификаты (живут в docker-томах, не в репо)
+letsencrypt/
+
+# OS
+.DS_Store

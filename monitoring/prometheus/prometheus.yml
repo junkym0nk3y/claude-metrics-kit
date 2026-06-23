@@ -1,0 +1,12 @@
+# Prometheus только принимает remote write от коллектора — scrape targets не нужны,
+# кроме self-мониторинга. Приём remote write включён флагом
+# --web.enable-remote-write-receiver (см. docker-compose.yml).
+
+global:
+  scrape_interval: 60s
+  evaluation_interval: 60s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

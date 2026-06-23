@@ -1,0 +1,74 @@
+name: keycloak
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: ${KC_DB_USER}
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${KC_DB_USER} -d keycloak']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5
+    restart: always
+    command: start
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${KC_DB_USER}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_HOSTNAME: https://${KC_DOMAIN}
+      KC_HTTP_ENABLED: 'true'          # TLS снимает nginx, внутрь идёт http
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: 'true'
+      # Bootstrap-админ действует только пока в системе нет ни одного админа.
+      # После создания постоянного админа удалите эти две строки (см. docs/02-keycloak.md).
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: always
+    depends_on:
+      - keycloak
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      KC_DOMAIN: ${KC_DOMAIN}
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - certbot-etc:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    # Свой command отключает авто-envsubst образа (он срабатывает только если
+    # первый аргумент = nginx), поэтому рендерим шаблон сами, затем держим nginx
+    # в foreground и раз в 6ч делаем reload — подхватывать обновлённые сертификаты.
+    command: >
+      /bin/sh -c "envsubst '$$KC_DOMAIN' < /etc/nginx/templates/keycloak.conf.template > /etc/nginx/conf.d/default.conf;
+      while :; do sleep 6h & wait $${!}; nginx -s reload; done & nginx -g 'daemon off;'"
+
+  certbot:
+    image: certbot/certbot
+    restart: always
+    volumes:
+      - certbot-etc:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    # Автопродление каждые 12 часов
+    entrypoint: >
+      /bin/sh -c "trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done"
+
+volumes:
+  pgdata:
+  certbot-etc:
+  certbot-www:
